@@ -1,6 +1,6 @@
 ---
 name: layagrep
-description: Use when a repository question is about meaning, not exact strings — layagrep answers a natural-language question with ranked files, verbatim source excerpts, and line references, judged locally (no API keys). Trigger on 'find where X is implemented', 'which files handle Y', 'how does Z get sent or parsed'. Not for exact-string or symbol lookups — use grep/ripgrep or the repo's code index.
+description: Use when a repository question is about meaning, not exact strings — layagrep answers a natural-language question with ranked files, verbatim source excerpts, and line references, judged locally (no API keys). Trigger on 'find where X is implemented', 'which files handle Y', 'how does Z get sent or parsed'. Not for symbols, callers or change impact (use a code index such as Gortex), code-shape matches or rewrites (use ast-grep), or exact strings (use ripgrep).
 ---
 
 # Layagrep
@@ -11,9 +11,14 @@ evidence for a coding agent to read, not a generated answer.
 
 ## When NOT to use
 
-- Exact string, symbol, or call-site lookup → grep/ripgrep or the repo's code
-  index — exact and faster
+- Symbol, caller, call-site or change-impact lookup → a code index such as
+  Gortex, when the repo has one — exact and faster
+- Every match of a code shape, or a mechanical rewrite → ast-grep
+- Exact string → ripgrep
 - The target file is already identified → read it directly
+
+Layagrep finds the names when you only know the meaning; hand those names to
+a code index for callers and impact.
 - A prose answer rather than code locations → layagrep returns evidence only;
   read the retrieved files and summarize
 

@@ -254,7 +254,7 @@ impl Engine {
             .iter()
             .zip(cached.into_iter())
             .map(|(evaluation, hit)| match hit {
-                Some(mut answers) => {
+                Some(answers) => {
                     let missing = evaluation
                         .questions
                         .iter()

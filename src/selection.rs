@@ -20,7 +20,6 @@ const BATCH_CHUNK: usize = 96;
 
 pub struct SelectionOutcome {
     pub selected: Vec<Range>,
-    pub rendered: Vec<Range>,
     pub excerpts: Vec<Excerpt>,
     pub leads: Vec<ReadingLead>,
 }
@@ -148,10 +147,7 @@ fn build_groups(snapshot: &Snapshot, inspection: &Inspection, query: &str) -> Ve
         .iter()
         .map(|unit| describe_unit(snapshot, &index, unit, &defs))
         .collect();
-    let corpus = crate::rank::DescriptionCorpus::new(
-        (0..inspection.units.len()).map(|i| i.to_string()).collect(),
-        descriptions.clone(),
-    );
+    let corpus = crate::rank::DescriptionCorpus::new(descriptions.clone());
     let ranked = corpus.rank(query);
     let mut order: Vec<usize> = (0..inspection.units.len()).collect();
     order.sort_by(|a, b| {
@@ -338,7 +334,6 @@ fn assemble_outcome(
 
     SelectionOutcome {
         selected,
-        rendered,
         excerpts,
         leads: deduped,
     }

@@ -53,18 +53,6 @@ pub struct Policy {
     pub include_sensitive: bool,
 }
 
-impl Policy {
-    pub fn version(&self) -> String {
-        format!(
-            "h{}:i{}:d{}:s{}",
-            self.hidden as u8,
-            self.no_ignore as u8,
-            self.include_dependencies as u8,
-            self.include_sensitive as u8
-        )
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChildKind {
     File,
@@ -75,7 +63,6 @@ pub enum ChildKind {
 pub struct Child {
     pub name: String,
     pub kind: ChildKind,
-    pub size: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -96,22 +83,14 @@ pub struct Tree {
     pub index: HashMap<String, usize>,
 }
 
-impl Tree {
-    pub fn dir(&self, path: &str) -> Option<&DirectoryInfo> {
-        self.index.get(path).map(|&i| &self.directories[i])
-    }
-}
-
 #[derive(Debug)]
 pub struct WalkIssue {
     pub kind: &'static str,
-    pub path: String,
 }
 
 pub struct WalkResult {
     pub tree: Tree,
     pub issues: Vec<WalkIssue>,
-    pub root_abs: PathBuf,
 }
 
 fn is_sensitive_name(name: &str) -> bool {
@@ -210,7 +189,7 @@ pub fn walk(root: &Path, policy: &Policy) -> WalkResult {
             Ok(read) => read,
             Err(_) => {
                 if !dir_rel.is_empty() {
-                    issues.push(WalkIssue { kind: "unreadable", path: dir_rel });
+                    issues.push(WalkIssue { kind: "unreadable" });
                 }
                 continue;
             }
@@ -224,10 +203,7 @@ pub fn walk(root: &Path, policy: &Policy) -> WalkResult {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     names.push((name, Ok(entry)));
                 }
-                Err(e) => issues.push(WalkIssue {
-                    kind: "unreadable",
-                    path: format!("{}: {}", dir_rel, e),
-                }),
+                Err(_) => issues.push(WalkIssue { kind: "unreadable" }),
             }
         }
         names.sort_by(|a, b| a.0.cmp(&b.0));
@@ -286,10 +262,10 @@ pub fn walk(root: &Path, policy: &Policy) -> WalkResult {
             }
             if is_dir {
                 subdirs.push((entry.path(), child_rel.clone()));
-                children.push(Child { name, kind: ChildKind::Directory, size: 0 });
+                children.push(Child { name, kind: ChildKind::Directory });
             } else {
                 tree.files_seen += 1;
-                children.push(Child { name, kind: ChildKind::File, size: meta.len() });
+                children.push(Child { name, kind: ChildKind::File });
             }
         }
 
@@ -303,18 +279,18 @@ pub fn walk(root: &Path, policy: &Policy) -> WalkResult {
             queue.push_back((path, rel, scopes));
         }
         if tree.truncated {
-            issues.push(WalkIssue { kind: "resource_limit", path: ".".into() });
+            issues.push(WalkIssue { kind: "resource_limit" });
             break;
         }
     }
 
-    WalkResult { tree, issues, root_abs }
+    WalkResult { tree, issues }
 }
 
 /// Read a file snapshot with the shared eligibility checks applied to content.
 pub enum SnapshotStatus {
     Ok(Snapshot),
-    Excluded(&'static str),
+    Excluded,
     Issue(&'static str),
 }
 
@@ -322,7 +298,6 @@ pub enum SnapshotStatus {
 pub struct Snapshot {
     pub path: String,
     pub source: String,
-    pub content_hash: String,
     pub bytes: usize,
 }
 
@@ -333,7 +308,7 @@ pub fn read_snapshot(root: &Path, rel: &str) -> SnapshotStatus {
         Err(_) => return SnapshotStatus::Issue("changed"),
     };
     if meta.is_symlink() || !meta.is_file() {
-        return SnapshotStatus::Excluded("special_file");
+        return SnapshotStatus::Excluded;
     }
     if meta.len() > MAX_FILE_BYTES {
         return SnapshotStatus::Issue("resource_limit");
@@ -343,18 +318,15 @@ pub fn read_snapshot(root: &Path, rel: &str) -> SnapshotStatus {
         Err(_) => return SnapshotStatus::Issue("unreadable"),
     };
     if bytes.iter().take(8192).any(|&b| matches!(b, 0x00..=0x08 | 0x0B | 0x0E..=0x1F | 0x7F)) {
-        return SnapshotStatus::Excluded("binary");
+        return SnapshotStatus::Excluded;
     }
     let source = match String::from_utf8(bytes) {
         Ok(source) => source,
-        Err(_) => return SnapshotStatus::Excluded("invalid_utf8"),
+        Err(_) => return SnapshotStatus::Excluded,
     };
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(&source.as_bytes());
     SnapshotStatus::Ok(Snapshot {
         path: rel.to_string(),
         bytes: source.len(),
-        content_hash: hex::encode(digest),
         source,
     })
 }

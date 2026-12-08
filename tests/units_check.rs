@@ -10,7 +10,6 @@ fn snapshot_of(path: &str, text: &str) -> Snapshot {
     Snapshot {
         path: path.into(),
         source: text.to_string(),
-        content_hash: String::new(),
         bytes: text.len(),
     }
 }
@@ -31,8 +30,8 @@ fn text_units_multibyte_chunk_boundary() {
     let snapshot = snapshot_of("notes.md", &text);
     let units = inspect(&snapshot).units;
     assert!(!units.is_empty());
-    let covered: usize = units.iter().map(|u| u.byte_end - u.byte_start).sum();
-    assert_eq!(covered, text.len());
+    // 2602 bytes: the first cut steps past the em-dash, leaving two chunks.
+    assert_eq!(units.len(), 2);
 }
 
 #[test]

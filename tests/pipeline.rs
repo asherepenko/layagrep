@@ -40,11 +40,7 @@ impl judge::Judge for AuthMock {
             .keys()
             .map(|id| (id.clone(), value))
             .collect())
-    }
-    fn namespace(&self) -> String {
-        "mock".to_string()
-    }
-    fn describe(&self) -> String {
+    }    fn describe(&self) -> String {
         "mock".to_string()
     }
 }

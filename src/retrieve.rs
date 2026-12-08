@@ -70,7 +70,7 @@ struct ProgressState {
 
 /// The single spinner line for a state. Pure so the residue-clearing padding
 /// is unit-testable.
-pub fn spinner_line(state: &ProgressState) -> String {
+fn spinner_line(state: &ProgressState) -> String {
     let elapsed = state.started.elapsed().as_secs_f64();
     let frame = SPINNER_FRAMES[state.frame % SPINNER_FRAMES.len()];
     if state.files_total > 0 {
@@ -302,9 +302,7 @@ impl IssueTracker {
 // ---------------------------------------------------------------------------
 
 struct FileFacts {
-    path: String,
     description: String,
-    imports: Vec<String>,
     snapshot: Snapshot,
     inspection: Option<Inspection>,
 }
@@ -664,11 +662,11 @@ pub fn retrieve(
                     let description = describe_file(&snapshot, &inspection);
                     edges.insert(path.clone(), imports);
                     facts_by_path.insert(
-                        path.clone(),
-                        FileFacts { path, description, imports: Vec::new(), snapshot, inspection },
+                        path,
+                        FileFacts { description, snapshot, inspection },
                     );
                 }
-                SnapshotStatus::Excluded(_) => {}
+                SnapshotStatus::Excluded => {}
                 SnapshotStatus::Issue(kind) => issues.issue(kind, 1),
             }
         }
@@ -687,7 +685,7 @@ pub fn retrieve(
             .iter()
             .map(|path| facts_by_path[*path].description.clone())
             .collect();
-        DescriptionCorpus::new(paths.iter().map(|p| (*p).clone()).collect(), documents)
+        DescriptionCorpus::new(documents)
     };
     let lexical = corpus.rank(&options.query);
     let lexical_by_path: HashMap<&String, f64> =

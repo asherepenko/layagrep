@@ -79,7 +79,6 @@ pub struct Bm25Index {
     doc_terms: Vec<Vec<String>>,
     doc_freq: Vec<HashMap<String, usize>>,
     avg_len: f64,
-    doc_count: f64,
     idf: HashMap<String, f64>,
 }
 
@@ -117,7 +116,6 @@ impl Bm25Index {
             doc_terms,
             doc_freq,
             avg_len: if documents.is_empty() { 1.0 } else { total_len as f64 / doc_count },
-            doc_count,
             idf,
         }
     }
@@ -153,16 +151,15 @@ impl Bm25Index {
 
 /// A search corpus: documents keyed by file path.
 pub struct DescriptionCorpus {
-    pub paths: Vec<String>,
     index: Bm25Index,
 }
 
 impl DescriptionCorpus {
-    pub fn new(paths: Vec<String>, documents: Vec<String>) -> Self {
-        DescriptionCorpus { paths, index: Bm25Index::new(&documents) }
+    pub fn new(documents: Vec<String>) -> Self {
+        DescriptionCorpus { index: Bm25Index::new(&documents) }
     }
 
-    /// Normalized lexical scores aligned with `paths`.
+    /// Normalized lexical scores aligned with the documents.
     pub fn rank(&self, query: &str) -> Vec<f64> {
         let terms = tokenize(query);
         self.index.scores(&terms)
@@ -205,10 +202,7 @@ mod tests {
                 .to_string(),
             "File: scripts/licenses/bzip2.LICENSE Content: redistribution".to_string(),
         ];
-        let corpus = DescriptionCorpus::new(
-            vec!["a".into(), "b".into(), "c".into()],
-            docs,
-        );
+        let corpus = DescriptionCorpus::new(docs);
         let scores = corpus.rank("evaluation requests cached rate-limited");
         assert!(scores[1] > scores[0], "cache.ts must outrank Cut.tsx");
         assert!(scores[1] > scores[2]);

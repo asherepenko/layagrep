@@ -46,8 +46,6 @@ pub struct Worker {
     stdin: std::process::ChildStdin,
     reader: BufReader<std::process::ChildStdout>,
     next_id: u64,
-    ready_info: serde_json::Value,
-    pub load_seconds: f64,
     python: String,
 }
 
@@ -140,7 +138,6 @@ impl Worker {
         std::fs::write(&script, WORKER_SCRIPT)
             .map_err(|e| WorkerError(format!("cannot write {}: {}", script.display(), e)))?;
 
-        let started = Instant::now();
         let mut command = Command::new(&python);
         command
             .arg("-u")
@@ -198,25 +195,18 @@ impl Worker {
         if ready_info.get("ready").and_then(|v| v.as_bool()) != Some(true) {
             return Err(WorkerError(format!("worker not ready: {}", ready_line.trim())));
         }
-        let load_seconds = started.elapsed().as_secs_f64();
 
         Ok(Worker {
             child,
             stdin,
             reader,
             next_id: 1,
-            ready_info,
-            load_seconds,
             python: format!("{} ({})", python, origin),
         })
     }
 
     pub fn python_origin(&self) -> &str {
         &self.python
-    }
-
-    pub fn model_info(&self) -> &serde_json::Value {
-        &self.ready_info
     }
 
     /// One round trip: state + questions -> per-question numeric answers.

@@ -39,8 +39,6 @@ pub trait Judge: Send {
             .map(|(state, questions)| self.predict(&state, &questions))
             .collect()
     }
-    /// Identity feeds the cache namespace: answers differ per backend/dtype.
-    fn namespace(&self) -> String;
     fn describe(&self) -> String;
 }
 
@@ -117,10 +115,6 @@ impl Judge for NativeJudge {
         Ok(answers)
     }
 
-    fn namespace(&self) -> String {
-        format!("native-cpu-{}", self.model_id)
-    }
-
     fn describe(&self) -> String {
         format!(
             "laya-rs native ({}), device {:?} (f16 promoted to f32 on CPU)",
@@ -169,10 +163,6 @@ impl Judge for PythonJudge {
             .predict(state, questions, Duration::from_secs(120))
             .map_err(|e| JudgeError(e.to_string()))?;
         Ok(answers)
-    }
-
-    fn namespace(&self) -> String {
-        format!("python-mlx-{}-{}", self.model_id, self.dtype)
     }
 
     fn describe(&self) -> String {
@@ -262,7 +252,6 @@ struct PoolJob {
 pub struct PoolJudge {
     submit: Option<sync_mpsc::Sender<PoolJob>>,
     handles: Vec<std::thread::JoinHandle<()>>,
-    workers: usize,
     description: Arc<Mutex<String>>,
 }
 
@@ -312,16 +301,11 @@ impl PoolJudge {
         Ok(PoolJudge {
             submit: Some(submit),
             handles,
-            workers,
             // Threads keep their Arc clones for the pool's lifetime, so
             // try_unwrap here would always fail and drop the description —
             // read through the Arc instead (worker 0 fills it after load).
             description,
         })
-    }
-
-    pub fn workers(&self) -> usize {
-        self.workers
     }
 }
 
@@ -333,10 +317,6 @@ impl Judge for PoolJudge {
     ) -> Result<Answers, JudgeError> {
         let jobs = vec![(state.to_string(), questions.clone())];
         self.predict_many(jobs).pop().unwrap_or(Err(JudgeError("empty".into())))
-    }
-
-    fn namespace(&self) -> String {
-        "pool".to_string()
     }
 
     fn describe(&self) -> String {

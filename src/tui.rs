@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Color, Modifier, Style, Stylize};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::DefaultTerminal;
@@ -29,7 +29,6 @@ use crate::walk::Policy;
 /// Message from the search thread to the UI.
 pub enum SearchMessage {
     Done(Box<RetrievalResult>),
-    Crashed(String),
 }
 
 enum Row {
@@ -565,7 +564,6 @@ fn event_loop(
         }
         match messages.try_recv() {
             Ok(SearchMessage::Done(result)) => app.set_result(*result),
-            Ok(SearchMessage::Crashed(message)) => app.set_error(message),
             Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => {}
         }
         if app.error.is_none() && app.searching.is_some() && search.is_finished() {

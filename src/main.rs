@@ -336,7 +336,7 @@ fn search(cli: &Cli, query: String) -> i32 {
     let python = cli.python.clone();
     let requested = cli.workers;
     let worker_quiet = !cli.verbose;
-    let mut factory: engine::JudgeFactory = Box::new(move || {
+    let factory: engine::JudgeFactory = Box::new(move || {
         // Measured on M2 Max: python (MLX GPU) workers contend destructively
         // (2 workers = 4.3x slower); native CPU workers scale near-linearly.
         let workers = if requested > 0 {
@@ -388,7 +388,7 @@ fn doctor(engine_kind: judge::EngineKind, model: &str, dtype: &str, python: Opti
     let model_owned = model.to_string();
     let dtype_owned = dtype.to_string();
     let python_owned = python.map(str::to_string);
-    let mut factory: engine::JudgeFactory =
+    let factory: engine::JudgeFactory =
         Box::new(move || judge::create_judge(engine_kind, &model_owned, &dtype_owned, python_owned.as_deref(), false));
     let mut engine = engine::Engine::new(model, factory, cache::Cache::new(worker::cache_dir(), false));
     if let Err(error) = engine.spawn_now() {

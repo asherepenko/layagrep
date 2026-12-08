@@ -15,24 +15,12 @@ pub struct Range {
 pub struct SourceUnit {
     pub name: String,
     pub range: Range,
-    pub byte_start: usize,
-    pub byte_end: usize,
-    pub owner_headers: Vec<Range>,
-    pub partial: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    Python,
-    TypeScript,
-    Text,
 }
 
 #[derive(Debug, Clone)]
 pub struct Inspection {
     pub units: Vec<SourceUnit>,
     pub comments: Vec<Range>,
-    pub mode: Mode,
 }
 
 pub const MAX_PARSE_BYTES: usize = 1_000_000;
@@ -132,7 +120,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
         return Inspection {
             units: text_units(&snapshot.source, &index),
             comments: Vec::new(),
-            mode: Mode::Text,
         };
     }
     let path = &snapshot.path;
@@ -146,14 +133,13 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                 &snapshot.source,
                 &index,
                 "",
-                &mut Vec::new(),
                 &mut units,
                 &mut comments,
             );
             comments.sort_by_key(|r| (r.start_line, r.end_line));
             comments.dedup_by_key(|r| *r);
             if !units.is_empty() || snapshot.source.trim().is_empty() {
-                return Inspection { units, comments, mode: Mode::Python };
+                return Inspection { units, comments };
             }
         }
     } else if let Some(kind) = script_kind(path) {
@@ -177,7 +163,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -186,7 +171,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -195,7 +179,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -204,7 +187,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -213,7 +195,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -229,7 +210,6 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
                     &snapshot.source,
                     &index,
                     "",
-                    &mut Vec::new(),
                     &mut units,
                     &mut comments,
                 ),
@@ -237,14 +217,13 @@ pub fn inspect(snapshot: &Snapshot) -> Inspection {
             comments.sort_by_key(|r| (r.start_line, r.end_line));
             comments.dedup_by_key(|r| *r);
             if !units.is_empty() || snapshot.source.trim().is_empty() {
-                return Inspection { units, comments, mode: Mode::TypeScript };
+                return Inspection { units, comments };
             }
         }
     }
     Inspection {
         units: text_units(&snapshot.source, &index),
         comments: Vec::new(),
-        mode: Mode::Text,
     }
 }
 
@@ -274,7 +253,6 @@ fn python_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -291,10 +269,6 @@ fn python_visit(
                     units.push(SourceUnit {
                         name: format!("{}{}", prefix, name),
                         range,
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: owner_headers.clone(),
-                        partial: false,
                     });
                 }
             }
@@ -306,10 +280,6 @@ fn python_visit(
                 units.push(SourceUnit {
                     name: format!("{}{}", prefix, name),
                     range,
-                    byte_start: child.start_byte(),
-                    byte_end: child.end_byte(),
-                    owner_headers: owner_headers.clone(),
-                    partial: false,
                 });
             }
             "class_definition" => {
@@ -333,22 +303,15 @@ fn python_visit(
                         units.push(SourceUnit {
                             name: format!("{}.context", qualified),
                             range: header,
-                            byte_start: child.start_byte(),
-                            byte_end: index.line_end(header.end_line) + 1,
-                            owner_headers: owner_headers.clone(),
-                            partial: false,
                         });
-                        owner_headers.push(header);
                         python_visit(
                             child.child_by_field_name("body").unwrap(),
                             source,
                             index,
                             &format!("{}.", qualified),
-                            owner_headers,
                             units,
                             comments,
                         );
-                        owner_headers.pop();
                     }
                 }
                 // A class without a separable header keeps a whole-class unit.
@@ -356,10 +319,6 @@ fn python_visit(
                     units.push(SourceUnit {
                         name: qualified.clone(),
                         range: class_range,
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: owner_headers.clone(),
-                        partial: false,
                     });
                 }
             }
@@ -373,10 +332,6 @@ fn python_visit(
                                 units.push(SourceUnit {
                                     name: source[target.byte_range()].to_string(),
                                     range,
-                                    byte_start: child.start_byte(),
-                                    byte_end: child.end_byte(),
-                                    owner_headers: owner_headers.clone(),
-                                    partial: false,
                                 });
                             }
                         }
@@ -397,13 +352,12 @@ fn script_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        visit_statement(child, source, index, prefix, owner_headers, units, comments);
+        visit_statement(child, source, index, prefix, units, comments);
     }
 }
 
@@ -415,7 +369,6 @@ fn visit_statement(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -443,25 +396,19 @@ fn visit_statement(
                         units.push(SourceUnit {
                             name: format!("{}.context", qualified),
                             range: header_range,
-                            byte_start: child.start_byte(),
-                            byte_end: index.line_end(header_range.end_line) + 1,
-                            owner_headers: owner_headers.clone(),
-                            partial: false,
                         });
-                        owner_headers.push(header_range);
-                        script_class_members(body, source, index, &qualified, owner_headers, units);
-                        owner_headers.pop();
+                        script_class_members(body, source, index, &qualified, units);
                     } else {
-                        script_class_members(body, source, index, &qualified, owner_headers, units);
+                        script_class_members(body, source, index, &qualified, units);
                     }
                 }
             }
             "export_statement" => {
                 if let Some(declaration) = child.named_child(0) {
-                    visit_statement(declaration, source, index, prefix, owner_headers, units, comments);
+                    visit_statement(declaration, source, index, prefix, units, comments);
                     return;
                 }
-                units.push(statement_unit(child, source, index, prefix, "source", owner_headers));
+                units.push(statement_unit(child, source, index, prefix, "source"));
             }
             "lexical_declaration" | "variable_declaration" => {
                 let mut names = Vec::new();
@@ -486,7 +433,7 @@ fn visit_statement(
                 } else {
                     names.join(", ")
                 };
-                units.push(statement_unit(child, source, index, prefix, &name, owner_headers));
+                units.push(statement_unit(child, source, index, prefix, &name));
             }
             "function_declaration" | "generator_function_declaration" | "function_signature"
             | "abstract_class_declaration" | "enum_declaration" | "interface_declaration"
@@ -494,16 +441,16 @@ fn visit_statement(
                 let name = named_child_text(child, source, "name")
                     .map(|n| n.to_string())
                     .unwrap_or_else(|| "source".to_string());
-                units.push(statement_unit(child, source, index, prefix, &name, owner_headers));
+                units.push(statement_unit(child, source, index, prefix, &name));
             }
             "expression_statement" | "if_statement" | "for_statement" | "for_in_statement"
             | "while_statement" | "switch_statement" | "try_statement" | "return_statement"
             | "throw_statement" | "block" if prefix.is_empty() => {
-                units.push(statement_unit(child, source, index, prefix, "source", owner_headers));
+                units.push(statement_unit(child, source, index, prefix, "source"));
             }
             _ => {
                 if prefix.is_empty() && child.is_named() {
-                    units.push(statement_unit(child, source, index, prefix, "source", owner_headers));
+                    units.push(statement_unit(child, source, index, prefix, "source"));
                 }
             }
         }
@@ -515,7 +462,6 @@ fn script_class_members(
     source: &str,
     index: &LineIndex,
     qualified: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
 ) {
     let mut cursor = body.walk();
@@ -537,10 +483,6 @@ fn script_class_members(
         units.push(SourceUnit {
             name: format!("{}.{}", qualified, name),
             range: node_range(member, source, index),
-            byte_start: member.start_byte(),
-            byte_end: member.end_byte(),
-            owner_headers: owner_headers.clone(),
-            partial: false,
         });
     }
 }
@@ -567,15 +509,10 @@ fn statement_unit(
     index: &LineIndex,
     _prefix: &str,
     name: &str,
-    owner_headers: &[Range],
 ) -> SourceUnit {
     SourceUnit {
         name: name.to_string(),
         range: node_range(node, source, index),
-        byte_start: node.start_byte(),
-        byte_end: node.end_byte(),
-        owner_headers: owner_headers.to_vec(),
-        partial: false,
     }
 }
 
@@ -608,10 +545,6 @@ pub fn text_units(source: &str, index: &LineIndex) -> Vec<SourceUnit> {
         units.push(SourceUnit {
             name: "source".to_string(),
             range: Range { start_line, end_line: end_line.max(start_line) },
-            byte_start: start,
-            byte_end: end,
-            owner_headers: Vec::new(),
-            partial: true,
         });
         start = end;
         start_line = end_line + 1;
@@ -639,7 +572,6 @@ fn rust_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -648,13 +580,13 @@ fn rust_visit(
         match child.kind() {
             "comment" => comments.push(node_range(child, source, index)),
             "function_item" | "function_signature_item" => {
-                push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                push_named_unit(child, source, index, prefix, "", units);
             }
             "struct_item" | "enum_item" | "union_item" | "trait_item" | "type_item" => {
-                push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                push_named_unit(child, source, index, prefix, "", units);
             }
             "const_item" | "static_item" if prefix.is_empty() => {
-                push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                push_named_unit(child, source, index, prefix, "", units);
             }
             "impl_item" => {
                 let target = type_name_text(child, source)
@@ -678,29 +610,21 @@ fn rust_visit(
                         units.push(SourceUnit {
                             name: format!("{}.context", qualified),
                             range: header_range,
-                            byte_start: child.start_byte(),
-                            byte_end: index.line_end(header_range.end_line) + 1,
-                            owner_headers: owner_headers.clone(),
-                            partial: false,
                         });
-                        owner_headers.push(header_range);
                         rust_visit(
                             body,
                             source,
                             index,
                             &format!("{}.", qualified),
-                            owner_headers,
                             units,
                             comments,
                         );
-                        owner_headers.pop();
                     } else {
                         rust_visit(
                             body,
                             source,
                             index,
                             &format!("{}.", qualified),
-                            owner_headers,
                             units,
                             comments,
                         );
@@ -714,7 +638,6 @@ fn rust_visit(
                     source,
                     index,
                     &format!("{}{}::", prefix, name),
-                    owner_headers,
                     units,
                     comments,
                 );
@@ -730,17 +653,12 @@ fn push_named_unit(
     index: &LineIndex,
     prefix: &str,
     kind_label: &str,
-    owner_headers: &[Range],
     units: &mut Vec<SourceUnit>,
 ) {
     if let Some(name) = named_child_text(node, source, "name") {
         units.push(SourceUnit {
             name: format!("{}{}{}", prefix, kind_label, name),
             range: node_range(node, source, index),
-            byte_start: node.start_byte(),
-            byte_end: node.end_byte(),
-            owner_headers: owner_headers.to_vec(),
-            partial: false,
         });
     }
 }
@@ -781,10 +699,6 @@ fn go_visit(
                     units.push(SourceUnit {
                         name: name.to_string(),
                         range: node_range(child, source, index),
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: Vec::new(),
-                        partial: false,
                     });
                 }
             }
@@ -797,10 +711,6 @@ fn go_visit(
                 units.push(SourceUnit {
                     name: format!("{}.{}", receiver.trim_start_matches('*'), name),
                     range: node_range(child, source, index),
-                    byte_start: child.start_byte(),
-                    byte_end: child.end_byte(),
-                    owner_headers: Vec::new(),
-                    partial: false,
                 });
             }
             "type_declaration" => {
@@ -811,10 +721,6 @@ fn go_visit(
                             units.push(SourceUnit {
                                 name: name.to_string(),
                                 range: node_range(spec, source, index),
-                                byte_start: spec.start_byte(),
-                                byte_end: spec.end_byte(),
-                                owner_headers: Vec::new(),
-                                partial: false,
                             });
                         }
                     }
@@ -835,10 +741,6 @@ fn go_visit(
                             units.push(SourceUnit {
                                 name: names.join(", "),
                                 range: node_range(spec, source, index),
-                                byte_start: spec.start_byte(),
-                                byte_end: spec.end_byte(),
-                                owner_headers: Vec::new(),
-                                partial: false,
                             });
                         }
                     }
@@ -858,7 +760,6 @@ fn java_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -874,19 +775,12 @@ fn java_visit(
                     .child_by_field_name("body")
                     .or_else(|| child.named_child(0).filter(|n| n.kind().ends_with("_body")));
                 if let Some(body) = body {
-                    if let Some(header) =
-                        push_class_header(child, body, &qualified, source, index, owner_headers, units)
-                    {
-                        owner_headers.push(header);
-                        java_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                        owner_headers.pop();
-                    } else {
-                        java_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                    }
+                    push_class_header(child, body, &qualified, source, index, units);
+                    java_visit(body, source, index, &format!("{}.", qualified), units, comments);
                 }
             }
             "method_declaration" | "constructor_declaration" => {
-                push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                push_named_unit(child, source, index, prefix, "", units);
             }
             "field_declaration" => {
                 let mut inner = child.walk();
@@ -902,10 +796,6 @@ fn java_visit(
                     units.push(SourceUnit {
                         name: format!("{}{}", prefix, names.join(", ")),
                         range: node_range(child, source, index),
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: owner_headers.clone(),
-                        partial: false,
                     });
                 }
             }
@@ -914,22 +804,22 @@ fn java_visit(
     }
 }
 
-/// Emit the `Name.context` header unit for a class-like node; returns the
-/// header range for owner tracking.
+/// Emit the `Name.context` header unit for a class-like node.
 fn push_class_header(
     node: tree_sitter::Node,
     body: tree_sitter::Node,
     qualified: &str,
     source: &str,
     index: &LineIndex,
-    owner_headers: &[Range],
     units: &mut Vec<SourceUnit>,
-) -> Option<Range> {
+) {
     let class_range = node_range(node, source, index);
-    let first = body.named_child(0)?;
+    let Some(first) = body.named_child(0) else {
+        return;
+    };
     let first_line = node_range(first, source, index).start_line;
     if first_line <= class_range.start_line {
-        return None;
+        return;
     }
     let header = Range {
         start_line: class_range.start_line,
@@ -938,12 +828,7 @@ fn push_class_header(
     units.push(SourceUnit {
         name: format!("{}.context", qualified),
         range: header,
-        byte_start: node.start_byte(),
-        byte_end: index.line_end(header.end_line) + 1,
-        owner_headers: owner_headers.to_vec(),
-        partial: false,
     });
-    Some(header)
 }
 
 // ---------------------------------------------------------------------------
@@ -955,7 +840,6 @@ fn swift_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -970,20 +854,13 @@ fn swift_visit(
                     if let Some(body) = child.named_children(&mut child.walk())
                         .find(|n| n.kind().ends_with("_body"))
                     {
-                        if let Some(header) =
-                            push_class_header(child, body, &qualified, source, index, owner_headers, units)
-                        {
-                            owner_headers.push(header);
-                            swift_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                            owner_headers.pop();
-                        } else {
-                            swift_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                        }
+                        push_class_header(child, body, &qualified, source, index, units);
+                        swift_visit(body, source, index, &format!("{}.", qualified), units, comments);
                     }
                 }
             }
             "function_declaration" | "init_declaration" => {
-                push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                push_named_unit(child, source, index, prefix, "", units);
             }
             "property_declaration" => {
                 if let Some(pattern) = child.child_by_field_name("name") {
@@ -991,10 +868,6 @@ fn swift_visit(
                         units.push(SourceUnit {
                             name: format!("{}{}", prefix, name),
                             range: node_range(child, source, index),
-                            byte_start: child.start_byte(),
-                            byte_end: child.end_byte(),
-                            owner_headers: owner_headers.clone(),
-                            partial: false,
                         });
                     }
                 }
@@ -1004,10 +877,6 @@ fn swift_visit(
                     units.push(SourceUnit {
                         name: format!("{}{}", prefix, name),
                         range: node_range(child, source, index),
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: owner_headers.clone(),
-                        partial: false,
                     });
                 }
             }
@@ -1048,7 +917,6 @@ fn kotlin_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -1066,29 +934,18 @@ fn kotlin_visit(
                     .named_children(&mut child.walk())
                     .find(|n| n.kind() == "class_body")
                 {
-                    if let Some(header) =
-                        push_class_header(child, body, &qualified, source, index, owner_headers, units)
-                    {
-                        owner_headers.push(header);
-                        kotlin_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                        owner_headers.pop();
-                    } else {
-                        kotlin_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                    }
+                    push_class_header(child, body, &qualified, source, index, units);
+                    kotlin_visit(body, source, index, &format!("{}.", qualified), units, comments);
                 }
             }
             "function_declaration" => {
                 if named_child_text(child, source, "name").is_some() {
-                    push_named_unit(child, source, index, prefix, "", owner_headers, units);
+                    push_named_unit(child, source, index, prefix, "", units);
                 } else {
                     if let Some(name) = first_kind_text(child, source, &["simple_identifier"]) {
                         units.push(SourceUnit {
                             name: format!("{}{}", prefix, name),
                             range: node_range(child, source, index),
-                            byte_start: child.start_byte(),
-                            byte_end: child.end_byte(),
-                            owner_headers: owner_headers.clone(),
-                            partial: false,
                         });
                     }
                 }
@@ -1107,10 +964,6 @@ fn kotlin_visit(
                     units.push(SourceUnit {
                         name: format!("{}{}", prefix, name),
                         range: node_range(child, source, index),
-                        byte_start: child.start_byte(),
-                        byte_end: child.end_byte(),
-                        owner_headers: owner_headers.clone(),
-                        partial: false,
                     });
                 }
             }
@@ -1142,13 +995,12 @@ fn cpp_visit(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        cpp_visit_one(child, source, index, prefix, owner_headers, units, comments);
+        cpp_visit_one(child, source, index, prefix, units, comments);
     }
 }
 
@@ -1158,7 +1010,6 @@ fn cpp_visit_one(
     source: &str,
     index: &LineIndex,
     prefix: &str,
-    owner_headers: &mut Vec<Range>,
     units: &mut Vec<SourceUnit>,
     comments: &mut Vec<Range>,
 ) {
@@ -1172,14 +1023,14 @@ fn cpp_visit_one(
                 format!("{}{}::", prefix, name)
             };
             if let Some(list) = child.child_by_field_name("body") {
-                cpp_visit(list, source, index, &nested, owner_headers, units, comments);
+                cpp_visit(list, source, index, &nested, units, comments);
             }
         }
         "template_declaration" => {
             let mut cursor = child.walk();
             for inner in child.children(&mut cursor) {
                 if inner.is_named() && inner.kind() != "template_parameter_list" {
-                    cpp_visit_one(inner, source, index, prefix, owner_headers, units, comments);
+                    cpp_visit_one(inner, source, index, prefix, units, comments);
                 }
             }
         }
@@ -1190,15 +1041,8 @@ fn cpp_visit_one(
                 .named_children(&mut child.walk())
                 .find(|n| n.kind() == "field_declaration_list")
             {
-                if let Some(header) =
-                    push_class_header(child, body, &qualified, source, index, owner_headers, units)
-                {
-                    owner_headers.push(header);
-                    cpp_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                    owner_headers.pop();
-                } else {
-                    cpp_visit(body, source, index, &format!("{}.", qualified), owner_headers, units, comments);
-                }
+                push_class_header(child, body, &qualified, source, index, units);
+                cpp_visit(body, source, index, &format!("{}.", qualified), units, comments);
             }
         }
         "function_definition" => {
@@ -1206,10 +1050,6 @@ fn cpp_visit_one(
                 units.push(SourceUnit {
                     name,
                     range: node_range(child, source, index),
-                    byte_start: child.start_byte(),
-                    byte_end: child.end_byte(),
-                    owner_headers: owner_headers.clone(),
-                    partial: false,
                 });
             }
         }
@@ -1218,10 +1058,6 @@ fn cpp_visit_one(
                 units.push(SourceUnit {
                     name,
                     range: node_range(child, source, index),
-                    byte_start: child.start_byte(),
-                    byte_end: child.end_byte(),
-                    owner_headers: owner_headers.clone(),
-                    partial: false,
                 });
             }
         }
